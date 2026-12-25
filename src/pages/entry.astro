@@ -1,0 +1,291 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+
+// エントリー投稿フォーム(ログイン不要)。
+// バックエンドは workers/bluemoon-entry(Workers + D1 + R2 + Turnstile)。
+// API のオリジンはビルド時環境変数 PUBLIC_ENTRY_API_BASE で差し替えられる。
+// 既定値はエントリー worker に割り当てるカスタムドメイン(プロビジョニング手順は
+// docs/entry-backend.md を参照)。
+
+const events = await getCollection('events');
+const eventOptions = events
+  .map((event) => ({ slug: event.id, title: event.data.title, eventDate: event.data.eventDate ?? '' }))
+  .sort((a, b) => b.eventDate.localeCompare(a.eventDate));
+
+const apiBase = import.meta.env.PUBLIC_ENTRY_API_BASE || 'https://entry.bluemoon.works';
+// サイトキー未設定時は Cloudflare の「常に合格」テスト用キーになる。
+// 本番では必ず PUBLIC_TURNSTILE_SITEKEY を設定する(docs/entry-backend.md)。
+const turnstileSitekey = import.meta.env.PUBLIC_TURNSTILE_SITEKEY || '1x00000000000000000000AA';
+
+const videoTypes = [
+  { value: 'online', label: 'オンライン(リモート共演など)' },
+  { value: 'offline', label: 'オフライン(集まって演奏したもの)' },
+  { value: 'short', label: 'ショート(1分程度)' },
+  { value: 'mixed', label: 'ミックス(オンライン/オフライン混合)' },
+  { value: 'crafted', label: 'クラフテッド(編集・構成を凝らしたもの)' },
+  { value: 'live', label: 'ライブ(ライブ演奏の記録)' },
+];
+---
+
+<BaseLayout title="エントリー | Bluegrass Lockdown Music Festival">
+  <header class="entry-hero">
+    <div class="container">
+      <p class="entry-hero__eyebrow"><a href="/">&larr; トップページに戻る</a></p>
+      <h1>エントリー</h1>
+      <p>演奏動画をエントリーできます。ログインは不要です。</p>
+    </div>
+  </header>
+
+  <main class="entry-body">
+    <div class="container">
+      <form id="entry-form" class="entry-form" novalidate>
+        <div class="entry-form__field">
+          <label for="event_slug">イベント</label>
+          <select id="event_slug" name="event_slug" required>
+            {eventOptions.map((option) => (
+              <option value={option.slug}>{option.title}</option>
+            ))}
+          </select>
+        </div>
+
+        <div class="entry-form__field">
+          <label for="name">名前(バンド名・出演者名)</label>
+          <input id="name" name="name" type="text" required maxlength="200" />
+        </div>
+
+        <div class="entry-form__field">
+          <label for="email">メールアドレス</label>
+          <input id="email" name="email" type="email" required maxlength="320" />
+          <p class="entry-form__hint">動画の差し替えや結果の連絡に使います。公開されません。</p>
+        </div>
+
+        <div class="entry-form__field">
+          <label for="description">説明・ひとこと</label>
+          <textarea id="description" name="description" rows="5" required maxlength="5000"></textarea>
+        </div>
+
+        <div class="entry-form__field">
+          <label for="video_type">動画の種別</label>
+          <select id="video_type" name="video_type" required>
+            {videoTypes.map((type) => (
+              <option value={type.value}>{type.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div class="entry-form__field">
+          <label for="video_url">動画URL(YouTubeなど)</label>
+          <input id="video_url" name="video_url" type="url" maxlength="2048" placeholder="https://youtu.be/..." />
+          <p class="entry-form__hint">外部に投稿済みの場合はURLを記入してください。ショート部門は事前投稿が必須です。</p>
+        </div>
+
+        <div class="entry-form__field">
+          <label for="video_file">動画ファイル(直接提出する場合・100MBまで)</label>
+          <input id="video_file" name="video_file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,audio/mpeg,audio/mp4,audio/aac,audio/wav" />
+          <p class="entry-form__hint">100MBを超える動画はYouTubeなどへ投稿し、URL欄に記入してください。URLかファイルのどちらか一方は必須です。</p>
+        </div>
+
+        <div class="entry-form__field entry-form__field--checkbox">
+          <label>
+            <input id="publish_consent" name="publish_consent" type="checkbox" required />
+            配信・サイトでの公開に同意します
+          </label>
+        </div>
+
+        {/* Turnstile ウィジェット。action はバックエンドの検証と一致させる。 */}
+        <div class="cf-turnstile" data-sitekey={turnstileSitekey} data-action="entry"></div>
+
+        <div class="entry-form__submit">
+          <button type="submit" id="entry-submit">エントリーする</button>
+        </div>
+
+        <p id="entry-progress" class="entry-form__progress" hidden></p>
+        <p id="entry-error" class="entry-form__error" hidden></p>
+      </form>
+
+      <div id="entry-complete" class="entry-complete" hidden>
+        <h2>エントリーを受け付けました</h2>
+        <p>エントリーID: <code id="entry-complete-id"></code></p>
+        <p>確認のためメールアドレス宛に連絡する場合があります。動画の差し替えは問い合わせからお願いします。</p>
+        <p><a href="/">トップページに戻る</a></p>
+      </div>
+    </div>
+  </main>
+
+  <SiteFooter />
+
+  {/* Turnstile API。async/defer 推奨(challenges.cloudflare.com 公式)。 */}
+  <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <script is:inline define:vars={{ apiBase }}>
+    (function () {
+      var form = document.getElementById('entry-form');
+      var submitButton = document.getElementById('entry-submit');
+      var progress = document.getElementById('entry-progress');
+      var errorBox = document.getElementById('entry-error');
+      var completeBox = document.getElementById('entry-complete');
+
+      function showError(message) {
+        errorBox.textContent = message;
+        errorBox.hidden = false;
+        progress.hidden = true;
+      }
+
+      function showProgress(message) {
+        progress.textContent = message;
+        progress.hidden = false;
+        errorBox.hidden = true;
+      }
+
+      // ファイルのアップロードは進捗表示のため XHR を使う(fetch はアップロード進捗を取れない)。
+      function uploadFile(url, file, token, contentType, onProgress) {
+        return new Promise(function (resolve, reject) {
+          var xhr = new XMLHttpRequest();
+          xhr.open('PUT', url);
+          xhr.setRequestHeader('content-type', contentType);
+          xhr.setRequestHeader('x-file-name', file.name);
+          xhr.setRequestHeader('x-upload-token', token);
+          xhr.upload.addEventListener('progress', function (event) {
+            if (event.lengthComputable) onProgress(event.loaded, event.total);
+          });
+          xhr.addEventListener('load', function () {
+            if (xhr.status >= 200 && xhr.status < 300) resolve();
+            else reject(new Error('ファイルのアップロードに失敗しました(status ' + xhr.status + ')'));
+          });
+          xhr.addEventListener('error', function () {
+            reject(new Error('ファイルのアップロードに失敗しました(ネットワークエラー)'));
+          });
+          xhr.send(file);
+        });
+      }
+
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        errorBox.hidden = true;
+
+        var videoUrl = form.video_url.value.trim();
+        var file = form.video_file.files[0];
+        if (!videoUrl && !file) {
+          showError('動画URLか動画ファイルのどちらか一方を入力してください。');
+          return;
+        }
+        var tokenInput = form.querySelector('input[name="cf-turnstile-response"]');
+        var turnstileToken = tokenInput ? tokenInput.value : '';
+        if (!turnstileToken) {
+          showError('bot対策の確認が完了していません。しばらく待ってからもう一度お試しください。');
+          return;
+        }
+
+        submitButton.disabled = true;
+        showProgress('エントリーを送信しています…');
+        try {
+          var response = await fetch(apiBase + '/api/entries', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              event_slug: form.event_slug.value,
+              name: form.name.value.trim(),
+              email: form.email.value.trim(),
+              description: form.description.value.trim(),
+              video_type: form.video_type.value,
+              video_url: videoUrl || undefined,
+              publish_consent: form.publish_consent.checked,
+              turnstile_token: turnstileToken,
+            }),
+          });
+          if (!response.ok) {
+            var detail = '';
+            try {
+              var errorBody = await response.json();
+              detail = ' (' + errorBody.error + ')';
+            } catch (ignored) {}
+            throw new Error('エントリーの送信に失敗しました' + detail + '。時間をおいて再度お試しください。');
+          }
+          var created = await response.json();
+
+          if (file) {
+            showProgress('動画ファイルをアップロードしています…');
+            await uploadFile(
+              apiBase + created.upload_url,
+              file,
+              created.upload_token,
+              file.type || 'video/mp4',
+              function (loaded, total) {
+                var percent = Math.round((loaded / total) * 100);
+                showProgress('動画ファイルをアップロードしています… ' + percent + '%');
+              }
+            );
+          }
+
+          form.hidden = true;
+          document.getElementById('entry-complete-id').textContent = created.id;
+          completeBox.hidden = false;
+          completeBox.scrollIntoView({ behavior: 'smooth' });
+        } catch (error) {
+          showError(error.message || String(error));
+          submitButton.disabled = false;
+          if (window.turnstile) window.turnstile.reset();
+        }
+      });
+    })();
+  </script>
+</BaseLayout>
+
+<style>
+  .entry-hero {
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    color: var(--white);
+    padding: 3rem 1rem;
+  }
+  .entry-hero h1 { color: var(--white); margin-bottom: 0.5rem; }
+  .entry-hero__eyebrow a { color: var(--white); opacity: 0.85; }
+  .entry-body { padding: 2rem 0 4rem; }
+
+  .entry-form__field { margin-bottom: 1.5rem; }
+  .entry-form__field label { display: block; font-weight: 700; margin-bottom: 0.4rem; }
+  .entry-form__field input[type='text'],
+  .entry-form__field input[type='email'],
+  .entry-form__field input[type='url'],
+  .entry-form__field textarea,
+  .entry-form__field select {
+    width: 100%;
+    padding: 0.6rem;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    font: inherit;
+    box-sizing: border-box;
+  }
+  .entry-form__field--checkbox label { font-weight: 400; display: flex; gap: 0.5rem; align-items: center; }
+  .entry-form__hint { font-size: 0.85rem; color: #666; margin: 0.3rem 0 0; }
+
+  .entry-form__submit { margin-top: 1.5rem; }
+  .entry-form__submit button {
+    background: var(--primary);
+    color: var(--white);
+    border: none;
+    border-radius: 4px;
+    padding: 0.8rem 2.5rem;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .entry-form__submit button:hover { background: var(--secondary); }
+  .entry-form__submit button:disabled { opacity: 0.6; cursor: wait; }
+
+  .entry-form__progress { color: var(--primary); font-weight: 700; }
+  .entry-form__error {
+    color: #b03030;
+    font-weight: 700;
+    background: #fdecec;
+    border: 1px solid #f0c0c0;
+    border-radius: 4px;
+    padding: 0.8rem 1rem;
+  }
+  .entry-complete {
+    background: var(--section-tint);
+    border-radius: 8px;
+    padding: 2rem;
+  }
+  .cf-turnstile { margin-top: 1rem; }
+</style>

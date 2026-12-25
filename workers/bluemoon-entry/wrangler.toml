@@ -1,0 +1,41 @@
+name = "bluemoon-entry"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+account_id = "b9ab93f1f71640b6965a60c646b2392b"
+workers_dev = true
+
+# エントリー投稿 API。D1 にメタデータ、R2 に動画ファイルを保存する。
+# ダッシュボードの通常変数は keep_vars なしの wrangler deploy で毎回消えるため、
+# 公開値はここで管理して配備ごとに必ず設定する。秘密値は wrangler secret で管理する:
+#   npx wrangler secret put TURNSTILE_SECRET_KEY --config workers/bluemoon-entry/wrangler.toml
+[vars]
+# フォームを配信するサイトのオリジン。CORS はこのオリジンだけに許可する。
+ALLOWED_ORIGIN = "https://www.bluemoon.works"
+# siteverify で照合するフロントエンドのホスト名(カンマ区切り)。
+# なお Turnstile の sitekey はブラウザ側の公開値であり、この worker では使わない。
+# サイトへの埋め込みは PUBLIC_TURNSTILE_SITEKEY で行う(docs/entry-backend.md)。
+# 本番値に localhost / 127.0.0.1 を含めない。含めるとテスト用ウィジェットの
+# トークンが本番で通ってしまう。
+TURNSTILE_HOSTNAMES = "www.bluemoon.works"
+# アップロード上限(bytes)。Worker のメモリ 128MB 制約と現実的な動画サイズの兼ね合い。
+# 1GB 級の投稿は従来どおり YouTube 等の外部 URL を案内する。
+MAX_FILE_BYTES = "104857600"
+# 許可するアップロード Content-Type のカンマ区切り。
+ALLOWED_FILE_TYPES = "video/mp4,video/quicktime,video/webm,video/x-matroska,audio/mpeg,audio/mp4,audio/aac,audio/wav"
+
+[observability]
+enabled = true
+traces = { enabled = true }
+
+# D1 / R2 の実リソースは owner がアカウント上に作成し、作成時の ID / バケット名に
+# 合わせてから deploy する(docs/entry-backend.md の手順)。
+# database_id はプレースホルダのままでは deploy できない点に注意。
+[[d1_databases]]
+binding = "DB"
+database_name = "bluemoon-entry"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "ENTRY_FILES"
+bucket_name = "bluemoon-entry-files"

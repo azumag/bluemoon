@@ -1,0 +1,76 @@
+name: entry worker
+
+on:
+  pull_request:
+    paths:
+      - 'workers/bluemoon-entry/**'
+      - '.github/workflows/entry-worker.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'workers/bluemoon-entry/**'
+      - '.github/workflows/entry-worker.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: workers/bluemoon-entry/package-lock.json
+
+      - name: Install dependencies
+        working-directory: workers/bluemoon-entry
+        run: npm ci
+
+      - name: Prepare test vars
+        working-directory: workers/bluemoon-entry
+        run: cp .dev.vars.example .dev.vars
+
+      - name: Type check
+        working-directory: workers/bluemoon-entry
+        run: npx tsc --noEmit
+
+      - name: Test
+        working-directory: workers/bluemoon-entry
+        run: npx vitest run
+
+  deploy:
+    # 初回プロビジョニング(D1/R2/Turnstile、database_idの実値化)が済むまで
+    # デプロイは行わない。手順は docs/entry-backend.md。
+    if: github.event_name == 'push' && vars.ENTRY_WORKER_DEPLOY_ENABLED == 'true'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: workers/bluemoon-entry/package-lock.json
+
+      - name: Install dependencies
+        working-directory: workers/bluemoon-entry
+        run: npm ci
+
+      - name: Deploy entry worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: deploy --config workers/bluemoon-entry/wrangler.toml
