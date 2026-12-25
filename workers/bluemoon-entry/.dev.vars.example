@@ -1,0 +1,2 @@
+# ローカル開発・テスト用の合成値。本番の secret は wrangler secret put で設定する。
+TURNSTILE_SECRET_KEY=test-only-secret
