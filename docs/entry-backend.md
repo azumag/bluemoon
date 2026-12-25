@@ -70,7 +70,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY --config workers/bluemoon-entry/wra
 - worker にカスタムドメイン `entry.bluemoon.works` を割り当てる(ダッシュボードの
   worker 設定 → Domains & Routes。同一ゾーンなので追加料金なし)
 - または GitHub リポジトリ Variables の `PUBLIC_ENTRY_API_BASE` に
-  `https://bluemoon-entry.<アカウントのサブドメイン>.workers.dev` を設定する
+  `https://bluemoon-entry.tsubasa-azumagakito.workers.dev` を設定する(PR プレビューの URL と同じアカウントのサブドメイン)
 
 ### 6. デプロイの有効化
 
