@@ -1,0 +1,21 @@
+{
+  "name": "bluemoon-entry",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Entry submission API worker (D1 + R2 + Turnstile)",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.0",
+    "typescript": "^6.0.3",
+    "wrangler": "4.156.0",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@cloudflare/vitest-plugin": "^1.13.2"
+  }
+}

@@ -34,6 +34,9 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          PUBLIC_TURNSTILE_SITEKEY: ${{ vars.PUBLIC_TURNSTILE_SITEKEY }}
+          PUBLIC_ENTRY_API_BASE: ${{ vars.PUBLIC_ENTRY_API_BASE }}
 
       - name: Deploy preview Worker
         id: deploy
